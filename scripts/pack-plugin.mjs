@@ -29,6 +29,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { verifySidecars } from './verify-sidecars.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -119,7 +120,7 @@ function zip(entries) {
     dir.writeUInt32LE(offset, 42);
     // 外部属性统一写 Unix mode：Bun 运行时 100755（可执行），其余 100644。
     // 因为上面的版本来源声明为 Unix，若这里留 0 会被解压器当成 mode 0000（不可读）。
-    const mode = entry.name.startsWith('runtime/bun') ? 0o100755 : 0o100644;
+    const mode = entry.name.startsWith('runtime/bun') || entry.name.startsWith('bin/') ? 0o100755 : 0o100644;
     dir.writeUInt32LE((mode << 16) >>> 0, 38);
     central.push(dir, nameBuf);
     offset += local.length + nameBuf.length + payload.length;
@@ -179,7 +180,7 @@ function main() {
   }
 
   // 3) 打进包的目录：前端产物、native 适配层、上游服务端、Bun 运行时。
-  for (const name of ['dist', 'lib', 'build', 'runtime']) {
+  for (const name of ['dist', 'lib', 'build', 'runtime', 'bin']) {
     const dir = path.join(root, name);
     if (!fs.existsSync(dir)) continue;
     for (const relative of walk(dir)) {
@@ -187,6 +188,7 @@ function main() {
     }
   }
 
+  verifySidecars(manifest, entries);
   const names = entries.map((item) => item.name);
 
   // 4) 自检：关键文件必须真的在包里，缺一样都说明装配没跑完。
@@ -216,7 +218,14 @@ function main() {
   // 发布目录统一扁平结构：oplg + plugin.json + logo.svg + 摘要 + 元信息
   fs.writeFileSync(path.join(outDir, 'plugin.json'), entries[0].data);
   fs.copyFileSync(path.join(root, 'logo.svg'), path.join(outDir, 'logo.svg'));
-  const releaseFiles = [path.basename(output), 'plugin.json', 'logo.svg'];
+  const binaryEntries = entries.filter(entry => entry.name.startsWith('bin/'));
+  fs.rmSync(path.join(outDir, 'bin'), { recursive: true, force: true });
+  for (const entry of binaryEntries) {
+    const target = path.join(outDir, entry.name);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, entry.data);
+  }
+  const releaseFiles = [path.basename(output), 'plugin.json', 'logo.svg', ...binaryEntries.map(entry => entry.name)];
   const sums = releaseFiles.map((name) => `${createHash('sha256').update(fs.readFileSync(path.join(outDir, name))).digest('hex')}  ${name}`);
   fs.writeFileSync(path.join(outDir, 'SHA256SUMS'), `${sums.join('\n')}\n`);
   const meta = {

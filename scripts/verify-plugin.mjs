@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { verifySidecars } from './verify-sidecars.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const directory = path.resolve(root, process.argv[2] || 'dist-pack');
@@ -98,7 +99,7 @@ function main() {
   const sumsPath = path.join(directory, 'SHA256SUMS');
   if (!fs.existsSync(sumsPath)) fail('缺少 SHA256SUMS');
   const filename = `${packid}-${version}.oplg`;
-  const expected = new Set([filename, 'plugin.json', 'logo.svg']);
+  const expected = new Set([filename, 'plugin.json', 'logo.svg', ...fs.existsSync(path.join(directory, 'bin')) ? fs.readdirSync(path.join(directory, 'bin')).map(name => `bin/${name}`) : []]);
   const checksums = new Map();
   for (const line of fs.readFileSync(sumsPath, 'utf8').split('\n').filter(Boolean)) {
     const [digest, name] = line.split('  ');
@@ -133,6 +134,9 @@ function main() {
     if (entry.data.length !== entry.uncompressedSize) fail(`解压后大小不符：${entry.name}`);
   }
   ok(`ZIP ${entries.length} 个条目，CRC 全部通过`);
+  const packagedManifest = entries.find(entry => entry.name === 'plugin.json');
+  if (!packagedManifest || !packagedManifest.data.equals(fs.readFileSync(manifestPath))) fail('包内外 plugin.json 不一致');
+  verifySidecars(manifest, entries);
 
   if (!names.includes(String(manifest.entry))) fail(`ZIP 缺少入口：${manifest.entry}`);
   if (!names.includes('logo.svg')) fail('ZIP 缺少 logo.svg');
