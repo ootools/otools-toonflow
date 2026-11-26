@@ -16,3 +16,6 @@ staging/
 # 本地调试
 *.log
 .DS_Store
+
+# 本地运行生成的设置与扩展数据
+/data/
