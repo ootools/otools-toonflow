@@ -16,6 +16,7 @@
 
 mod paths;
 mod sidecar;
+mod space_migration;
 
 use serde_json::{json, Value};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -53,6 +54,14 @@ fn invoke_impl(input: &[u8]) -> Result<Value, String> {
         .unwrap_or_default();
     if method.trim().is_empty() {
         return Err("缺少 method".to_string());
+    }
+    // 宿主统一数据空间：首次拿到新根时迁移 legacy 数据，并让数据根走新路径。
+    if let Some(root) = parsed.get("pluginDataDir").and_then(Value::as_str) {
+        if !root.is_empty() && std::path::Path::new(root).is_absolute() {
+            let path = std::path::Path::new(root);
+            space_migration::migrate("otools-toonflow", path);
+            paths::set_data_dir_override(path);
+        }
     }
     let payload = parsed.get("payload").cloned().unwrap_or(Value::Null);
     dispatch(method, &payload)

@@ -88,8 +88,24 @@ fn platform_bun_name() -> Option<&'static str> {
     }
 }
 
-/// 数据目录：插件目录会随升级被替换，工作区不能放那儿。
+/// 宿主统一数据空间根覆盖（native 插件在 invoke 时注入，见 lib.rs）。
+const DATA_DIR_OVERRIDE: &str = "OTOOLS_TOONFLOW_DATA_DIR";
+
+/// 设置宿主数据根覆盖（重复设置以首次为准）。
+pub fn set_data_dir_override(path: &std::path::Path) {
+    if env::var_os(DATA_DIR_OVERRIDE).is_some() {
+        return;
+    }
+    env::set_var(DATA_DIR_OVERRIDE, path);
+}
+
+/// 数据目录：宿主注入的统一空间根优先，否则 legacy `~/.otools/local/toonflow`。
 pub fn data_dir() -> PathBuf {
+    if let Some(raw) = env::var_os(DATA_DIR_OVERRIDE) {
+        if !raw.is_empty() {
+            return PathBuf::from(raw);
+        }
+    }
     home_dir().join(".otools").join("local").join("toonflow")
 }
 
